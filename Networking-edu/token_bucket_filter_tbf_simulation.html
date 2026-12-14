@@ -1,0 +1,1360 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Token Bucket Filter (TBF) Interactive Simulation</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                        mono: ['JetBrains Mono', 'monospace'],
+                    },
+                    colors: {
+                        slate: {
+                            850: '#151e2e',
+                            900: '#0f172a',
+                            950: '#090d16',
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        /* Custom Range Slider Styling for Engineering Aesthetic */
+        input[type="range"] {
+            -webkit-appearance: none;
+            appearance: none;
+            background: transparent;
+            cursor: pointer;
+        }
+        input[type="range"]::-webkit-slider-runnable-track {
+            height: 6px;
+            border-radius: 999px;
+            background: #1e293b;
+            border: 1px solid #334155;
+        }
+        input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            height: 16px;
+            width: 16px;
+            border-radius: 50%;
+            background: #38bdf8;
+            border: 2px solid #0f172a;
+            margin-top: -6px;
+            box-shadow: 0 0 8px rgba(56, 189, 248, 0.5);
+            transition: transform 0.1s ease, background-color 0.15s ease;
+        }
+        input[type="range"]::-webkit-slider-thumb:hover {
+            transform: scale(1.15);
+            background: #7dd3fc;
+        }
+        input[type="range"].speed-slider::-webkit-slider-thumb {
+            background: #f59e0b;
+            box-shadow: 0 0 8px rgba(245, 158, 11, 0.5);
+        }
+        input[type="range"].speed-slider::-webkit-slider-thumb:hover {
+            background: #fbbf24;
+        }
+        input[type="range"].traffic-slider::-webkit-slider-thumb {
+            background: #a855f7;
+            box-shadow: 0 0 8px rgba(168, 85, 247, 0.5);
+        }
+        input[type="range"].traffic-slider::-webkit-slider-thumb:hover {
+            background: #c084fc;
+        }
+
+        /* Prevent scroll bounce and ensure crisp canvas */
+        body {
+            background-color: #090d16;
+            color: #e2e8f0;
+            overflow-x: hidden;
+        }
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col font-sans antialiased selection:bg-cyan-500/30 selection:text-cyan-200">
+
+    <!-- Top Header & Simulation Speed Bar -->
+    <header class="bg-slate-900/90 backdrop-blur-md border-b border-slate-800 sticky top-0 z-20 px-4 py-3">
+        <div class="max-w-7xl mx-auto flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+            <!-- Brand & Title -->
+            <div class="flex items-center justify-between">
+                <div class="flex items-center gap-3">
+                    <div class="w-9 h-9 rounded-lg bg-cyan-500/10 border border-cyan-500/30 flex items-center justify-center shadow-inner">
+                        <svg class="w-5 h-5 text-cyan-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10"></path>
+                        </svg>
+                    </div>
+                    <div>
+                        <h1 class="text-base sm:text-lg font-bold tracking-tight text-white flex items-center gap-2">
+                            Token Bucket Filter (TBF)
+                            <span class="hidden sm:inline-block text-[11px] font-mono uppercase tracking-wider px-2 py-0.5 rounded bg-slate-800 text-cyan-400 border border-slate-700">Traffic Shaper / Policer</span>
+                        </h1>
+                        <p class="text-xs text-slate-400 hidden sm:block">Interactive network packet rate-limiting & burst absorption simulator</p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Prominent Simulation Speed & Playback Controls -->
+            <div class="flex flex-wrap items-center gap-2 sm:gap-4 bg-slate-950/80 border border-slate-800 rounded-xl px-3 py-2">
+                <button id="btn-pause" class="flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-medium text-xs transition-all bg-amber-500/15 text-amber-300 border border-amber-500/30 hover:bg-amber-500/25 active:scale-95">
+                    <span id="pause-icon">❚❚</span>
+                    <span id="pause-text">Pause</span>
+                </button>
+
+                <div class="h-5 w-px bg-slate-800 hidden sm:block"></div>
+
+                <div class="flex items-center gap-2.5 flex-1 sm:flex-initial min-w-[190px]">
+                    <span class="text-xs font-medium text-slate-400 whitespace-nowrap">Sim Speed:</span>
+                    <input id="slider-speed" type="range" min="0.1" max="3.0" step="0.05" value="1.0" class="speed-slider w-24 sm:w-32">
+                    <span id="val-speed" class="font-mono text-xs font-bold text-amber-400 w-11 text-right">1.00x</span>
+                </div>
+
+                <div class="flex items-center gap-1">
+                    <button data-speed="0.25" class="speed-preset px-2 py-1 rounded text-[11px] font-mono bg-slate-800/80 hover:bg-slate-700 text-slate-300 border border-slate-700/80 transition">0.25x</button>
+                    <button data-speed="1.0" class="speed-preset px-2 py-1 rounded text-[11px] font-mono bg-amber-500/20 text-amber-300 border border-amber-500/40 transition">1x</button>
+                    <button data-speed="2.0" class="speed-preset px-2 py-1 rounded text-[11px] font-mono bg-slate-800/80 hover:bg-slate-700 text-slate-300 border border-slate-700/80 transition">2x</button>
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <!-- Main Content Grid -->
+    <main class="flex-1 max-w-7xl w-full mx-auto p-3 sm:p-4 flex flex-col gap-4">
+        
+        <!-- Live Telemetry Strip -->
+        <section class="grid grid-cols-2 sm:grid-cols-5 gap-2.5 sm:gap-3">
+            <div class="bg-slate-900/90 border border-slate-800 rounded-xl p-3 flex flex-col justify-between">
+                <span class="text-[11px] font-medium uppercase tracking-wider text-slate-400">Bucket Tokens</span>
+                <div class="flex items-baseline justify-between mt-1">
+                    <span id="stat-tokens" class="font-mono text-xl sm:text-2xl font-bold text-cyan-400">10</span>
+                    <span id="stat-capacity" class="font-mono text-xs text-slate-500">/ 15 max</span>
+                </div>
+            </div>
+
+            <div class="bg-slate-900/90 border border-slate-800 rounded-xl p-3 flex flex-col justify-between">
+                <span class="text-[11px] font-medium uppercase tracking-wider text-slate-400">Transmitted</span>
+                <div class="flex items-baseline justify-between mt-1">
+                    <span id="stat-tx" class="font-mono text-xl sm:text-2xl font-bold text-emerald-400">0</span>
+                    <span class="text-[11px] font-mono text-emerald-500/80">conforming</span>
+                </div>
+            </div>
+
+            <div class="bg-slate-900/90 border border-slate-800 rounded-xl p-3 flex flex-col justify-between">
+                <span class="text-[11px] font-medium uppercase tracking-wider text-slate-400">Dropped</span>
+                <div class="flex items-baseline justify-between mt-1">
+                    <span id="stat-drop" class="font-mono text-xl sm:text-2xl font-bold text-rose-400">0</span>
+                    <span id="stat-queue-info" class="text-[11px] font-mono text-slate-500">Queue: 0/10</span>
+                </div>
+            </div>
+
+            <div class="bg-slate-900/90 border border-slate-800 rounded-xl p-3 flex flex-col justify-between">
+                <span class="text-[11px] font-medium uppercase tracking-wider text-slate-400">Drop Rate</span>
+                <div class="flex items-baseline justify-between mt-1">
+                    <span id="stat-droprate" class="font-mono text-xl sm:text-2xl font-bold text-slate-200">0.0%</span>
+                    <span class="text-[11px] font-mono text-slate-500">loss</span>
+                </div>
+            </div>
+
+            <div class="col-span-2 sm:col-span-1 bg-slate-900/90 border border-slate-800 rounded-xl p-3 flex flex-col justify-between">
+                <span class="text-[11px] font-medium uppercase tracking-wider text-slate-400">Egress Throughput</span>
+                <div class="flex items-baseline justify-between mt-1">
+                    <span id="stat-throughput" class="font-mono text-xl sm:text-2xl font-bold text-sky-300">0.0</span>
+                    <span class="text-[11px] font-mono text-slate-500">pkt/s</span>
+                </div>
+            </div>
+        </section>
+
+        <!-- Interactive Visualization Canvas Container -->
+        <section class="relative w-full h-[430px] sm:h-[490px] bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden shadow-2xl">
+            <canvas id="tbf-canvas"></canvas>
+            
+            <!-- Subtle Legend Overlay -->
+            <div class="absolute top-3 left-3 pointer-events-none flex flex-wrap gap-2 text-[11px] font-mono bg-slate-950/75 backdrop-blur-sm border border-slate-800/80 rounded-lg px-2.5 py-1.5">
+                <span class="flex items-center gap-1.5 text-cyan-300"><span class="w-2.5 h-2.5 rounded-full bg-cyan-400 inline-block shadow-[0_0_6px_#22d3ee]"></span>Token</span>
+                <span class="flex items-center gap-1.5 text-indigo-300"><span class="w-2.5 h-2.5 rounded-sm bg-indigo-400 inline-block"></span>Ingress</span>
+                <span class="flex items-center gap-1.5 text-emerald-300"><span class="w-2.5 h-2.5 rounded-sm bg-emerald-400 inline-block"></span>Egress</span>
+                <span class="flex items-center gap-1.5 text-rose-300"><span class="w-2.5 h-2.5 rounded-sm bg-rose-500 inline-block"></span>Dropped</span>
+            </div>
+
+            <!-- Active Mode Badge Overlay -->
+            <div class="absolute top-3 right-3 pointer-events-none text-[11px] font-mono bg-slate-950/75 backdrop-blur-sm border border-slate-800/80 rounded-lg px-2.5 py-1.5 text-slate-300">
+                Mode: <span id="badge-mode" class="font-bold text-amber-400">DROP (Policing)</span>
+            </div>
+        </section>
+
+        <!-- Controls & Experimentation Deck -->
+        <section class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+            
+            <!-- Left Panel: TBF Parameters (6 cols) -->
+            <div class="lg:col-span-6 bg-slate-900/90 border border-slate-800 rounded-2xl p-4 flex flex-col gap-4">
+                <div class="flex items-center justify-between border-b border-slate-800 pb-2.5">
+                    <h2 class="text-sm font-semibold text-white flex items-center gap-2">
+                        <span class="w-2 h-2 rounded-full bg-cyan-400"></span>
+                        TBF Bucket & Gate Parameters
+                    </h2>
+                    <span class="text-[11px] font-mono text-slate-400">RFC 2697 / Linux tc tbf</span>
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <!-- Token Fill Rate (r) -->
+                    <div class="bg-slate-950/60 border border-slate-800/80 rounded-xl p-3">
+                        <div class="flex justify-between items-center mb-2">
+                            <label for="slider-rate" class="text-xs font-medium text-slate-300">Token Rate (<span class="font-mono text-cyan-400">r</span>)</label>
+                            <span id="val-rate" class="font-mono text-xs font-bold text-cyan-400 bg-cyan-950/60 px-2 py-0.5 rounded border border-cyan-800/50">4.0 tok/s</span>
+                        </div>
+                        <input id="slider-rate" type="range" min="0.5" max="20" step="0.5" value="4.0" class="w-full">
+                        <p class="text-[11px] text-slate-500 mt-1.5">Sustained average transmission rate allowed.</p>
+                    </div>
+
+                    <!-- Bucket Capacity (b) -->
+                    <div class="bg-slate-950/60 border border-slate-800/80 rounded-xl p-3">
+                        <div class="flex justify-between items-center mb-2">
+                            <label for="slider-cap" class="text-xs font-medium text-slate-300">Bucket Capacity (<span class="font-mono text-cyan-400">b</span>)</label>
+                            <span id="val-cap" class="font-mono text-xs font-bold text-cyan-400 bg-cyan-950/60 px-2 py-0.5 rounded border border-cyan-800/50">15 tok</span>
+                        </div>
+                        <input id="slider-cap" type="range" min="1" max="30" step="1" value="15" class="w-full">
+                        <p class="text-[11px] text-slate-500 mt-1.5">Max burst size absorbed when bucket is full.</p>
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <!-- Overflow Behavior Mode -->
+                    <div class="bg-slate-950/60 border border-slate-800/80 rounded-xl p-3 flex flex-col justify-between">
+                        <span class="text-xs font-medium text-slate-300 mb-2">Insufficient Token Action</span>
+                        <div class="grid grid-cols-2 gap-1.5 bg-slate-900 p-1 rounded-lg border border-slate-800">
+                            <button id="mode-drop" class="py-1.5 px-2 rounded-md text-xs font-semibold transition bg-rose-500/20 text-rose-300 border border-rose-500/40">
+                                Drop (Police)
+                            </button>
+                            <button id="mode-queue" class="py-1.5 px-2 rounded-md text-xs font-semibold transition text-slate-400 hover:text-slate-200 border border-transparent">
+                                Queue (Shape)
+                            </button>
+                        </div>
+                        <p id="mode-desc" class="text-[11px] text-slate-500 mt-1.5">Immediately drops non-conforming packets.</p>
+                    </div>
+
+                    <!-- Packet Token Cost -->
+                    <div class="bg-slate-950/60 border border-slate-800/80 rounded-xl p-3 flex flex-col justify-between">
+                        <span class="text-xs font-medium text-slate-300 mb-2">Packet Token Cost</span>
+                        <div class="grid grid-cols-2 gap-1.5 bg-slate-900 p-1 rounded-lg border border-slate-800">
+                            <button id="size-fixed" class="py-1.5 px-2 rounded-md text-xs font-semibold transition bg-indigo-500/20 text-indigo-300 border border-indigo-500/40">
+                                Fixed (1 tok)
+                            </button>
+                            <button id="size-var" class="py-1.5 px-2 rounded-md text-xs font-semibold transition text-slate-400 hover:text-slate-200 border border-transparent">
+                                Variable (1–3)
+                            </button>
+                        </div>
+                        <p class="text-[11px] text-slate-500 mt-1.5">Simulates uniform vs. variable MTU payloads.</p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Right Panel: Traffic Generator & Scenarios (6 cols) -->
+            <div class="lg:col-span-6 bg-slate-900/90 border border-slate-800 rounded-2xl p-4 flex flex-col gap-4">
+                <div class="flex items-center justify-between border-b border-slate-800 pb-2.5">
+                    <h2 class="text-sm font-semibold text-white flex items-center gap-2">
+                        <span class="w-2 h-2 rounded-full bg-purple-400"></span>
+                        Traffic Generator & Experiment Presets
+                    </h2>
+                    <button id="btn-reset" class="text-xs font-mono text-slate-400 hover:text-white bg-slate-800 hover:bg-slate-700 px-2.5 py-1 rounded-md border border-slate-700 transition">
+                        Reset Stats
+                    </button>
+                </div>
+
+                <!-- Auto Arrival Rate Control -->
+                <div class="bg-slate-950/60 border border-slate-800/80 rounded-xl p-3">
+                    <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+                        <div class="flex items-center gap-2.5">
+                            <label class="relative inline-flex items-center cursor-pointer">
+                                <input type="checkbox" id="toggle-auto" class="sr-only peer" checked>
+                                <div class="w-9 h-5 bg-slate-800 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-slate-300 after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-purple-600"></div>
+                            </label>
+                            <span class="text-xs font-medium text-slate-200">Auto Packet Stream</span>
+                        </div>
+                        <span id="val-arrival" class="font-mono text-xs font-bold text-purple-400 bg-purple-950/60 px-2 py-0.5 rounded border border-purple-800/50">3.0 pkt/s</span>
+                    </div>
+                    <input id="slider-arrival" type="range" min="0" max="25" step="0.5" value="3.0" class="traffic-slider w-full">
+                </div>
+
+                <!-- Manual Packet Burst Injection -->
+                <div>
+                    <span class="text-[11px] font-medium uppercase tracking-wider text-slate-400 block mb-2">Manual Packet Injection</span>
+                    <div class="grid grid-cols-3 gap-2">
+                        <button id="btn-inj-1" class="py-2 px-3 rounded-xl text-xs font-semibold bg-indigo-500/15 hover:bg-indigo-500/25 text-indigo-300 border border-indigo-500/30 transition active:scale-95 flex items-center justify-center gap-1.5">
+                            <span>+1 Packet</span>
+                        </button>
+                        <button id="btn-inj-5" class="py-2 px-3 rounded-xl text-xs font-semibold bg-purple-500/15 hover:bg-purple-500/25 text-purple-300 border border-purple-500/30 transition active:scale-95 flex items-center justify-center gap-1.5">
+                            <span>Burst (5)</span>
+                        </button>
+                        <button id="btn-inj-15" class="py-2 px-3 rounded-xl text-xs font-semibold bg-fuchsia-500/15 hover:bg-fuchsia-500/25 text-fuchsia-300 border border-fuchsia-500/30 transition active:scale-95 flex items-center justify-center gap-1.5">
+                            <span>Heavy Burst (15)</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Quick Scenario Presets -->
+                <div>
+                    <span class="text-[11px] font-medium uppercase tracking-wider text-slate-400 block mb-2">Experiment Scenarios</span>
+                    <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                        <button id="preset-smooth" class="text-left p-2.5 rounded-xl bg-slate-800/60 hover:bg-slate-800 border border-slate-700/80 transition group">
+                            <div class="text-xs font-semibold text-emerald-400 group-hover:text-emerald-300">1. Smooth Traffic</div>
+                            <div class="text-[10px] text-slate-400 mt-0.5">Arrival &lt; Rate (0% loss)</div>
+                        </button>
+                        <button id="preset-burst" class="text-left p-2.5 rounded-xl bg-slate-800/60 hover:bg-slate-800 border border-slate-700/80 transition group">
+                            <div class="text-xs font-semibold text-cyan-400 group-hover:text-cyan-300">2. Burst Absorption</div>
+                            <div class="text-[10px] text-slate-400 mt-0.5">Full bucket + 12 burst</div>
+                        </button>
+                        <button id="preset-congestion" class="text-left p-2.5 rounded-xl bg-slate-800/60 hover:bg-slate-800 border border-slate-700/80 transition group">
+                            <div class="text-xs font-semibold text-rose-400 group-hover:text-rose-300">3. Congestion Test</div>
+                            <div class="text-[10px] text-slate-400 mt-0.5">Arrival &gt;&gt; Rate (drops)</div>
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+        </section>
+    </main>
+
+    <script>
+        /**
+         * Token Bucket Filter (TBF) Interactive Simulation
+         * Architecture:
+         * - Fixed/Clamped Delta-Time simulation loop scaled by `simSpeed`
+         * - Object pools / arrays for FallingTokens, SpilledTokens, ConsumedTokens, Packets, and Telemetry History
+         * - Responsive HTML5 Canvas with DPR scaling and clean engineering schematic rendering
+         */
+
+        (function () {
+            // --- DOM Elements ---
+            const canvas = document.getElementById('tbf-canvas');
+            const ctx = canvas.getContext('2d');
+
+            // Telemetry UI
+            const elStatTokens = document.getElementById('stat-tokens');
+            const elStatCapacity = document.getElementById('stat-capacity');
+            const elStatTx = document.getElementById('stat-tx');
+            const elStatDrop = document.getElementById('stat-drop');
+            const elStatQueueInfo = document.getElementById('stat-queue-info');
+            const elStatDropRate = document.getElementById('stat-droprate');
+            const elStatThroughput = document.getElementById('stat-throughput');
+            const elBadgeMode = document.getElementById('badge-mode');
+
+            // Speed Controls
+            const btnPause = document.getElementById('btn-pause');
+            const pauseIcon = document.getElementById('pause-icon');
+            const pauseText = document.getElementById('pause-text');
+            const sliderSpeed = document.getElementById('slider-speed');
+            const valSpeed = document.getElementById('val-speed');
+            const speedPresets = document.querySelectorAll('.speed-preset');
+
+            // TBF Controls
+            const sliderRate = document.getElementById('slider-rate');
+            const valRate = document.getElementById('val-rate');
+            const sliderCap = document.getElementById('slider-cap');
+            const valCap = document.getElementById('val-cap');
+            const btnModeDrop = document.getElementById('mode-drop');
+            const btnModeQueue = document.getElementById('mode-queue');
+            const elModeDesc = document.getElementById('mode-desc');
+            const btnSizeFixed = document.getElementById('size-fixed');
+            const btnSizeVar = document.getElementById('size-var');
+
+            // Traffic Controls
+            const toggleAuto = document.getElementById('toggle-auto');
+            const sliderArrival = document.getElementById('slider-arrival');
+            const valArrival = document.getElementById('val-arrival');
+            const btnInj1 = document.getElementById('btn-inj-1');
+            const btnInj5 = document.getElementById('btn-inj-5');
+            const btnInj15 = document.getElementById('btn-inj-15');
+            const btnReset = document.getElementById('btn-reset');
+
+            // Scenario Presets
+            const btnPresetSmooth = document.getElementById('preset-smooth');
+            const btnPresetBurst = document.getElementById('preset-burst');
+            const btnPresetCongestion = document.getElementById('preset-congestion');
+
+            // --- Simulation Configuration & State ---
+            const state = {
+                paused: false,
+                simSpeed: 1.0,
+                
+                // TBF Core Parameters
+                tokenRate: 4.0,       // r: tokens generated per second
+                bucketCapacity: 15,   // b: max tokens in bucket
+                tokens: 10,           // current integer tokens available in bucket
+                visualFill: 10,       // smoothed token fill level for liquid/stack rendering
+                mode: 'DROP',         // 'DROP' (policing) or 'QUEUE' (shaping)
+                maxQueueSize: 10,     // max buffered packets in QUEUE mode
+                variableSize: false,  // false = 1 token, true = 1..3 tokens
+
+                // Traffic Parameters
+                autoTraffic: true,
+                arrivalRate: 3.0,     // packets per second
+
+                // Accumulators (in simulation seconds)
+                tokenTimer: 0,
+                packetTimer: 0,
+                chartSampleTimer: 0,
+
+                // Statistics
+                txCount: 0,
+                dropCount: 0,
+                txTimestamps: [],     // simulation timestamps of transmitted packets for throughput calculation
+                simTime: 0,
+
+                // Visual Feedback Timers
+                gateFlash: 0,         // > 0 green flash, < 0 red flash
+                bucketOverflowFlash: 0,
+
+                // Entities
+                fallingTokens: [],    // tokens falling from emitter to bucket
+                spilledTokens: [],    // tokens overflowing the bucket rim
+                consumedTokens: [],   // tokens animating from bucket into an accepted packet
+                packets: [],          // active packets on the wire
+                burstQueue: [],       // staggered injection queue so burst packets don't overlap on top of each other
+                burstStaggerTimer: 0,
+
+                // Sparkline History (last 180 samples)
+                history: []
+            };
+
+            // Initialize sparkline history
+            const MAX_HISTORY = 180;
+            for (let i = 0; i < MAX_HISTORY; i++) {
+                state.history.push({ fillRatio: state.tokens / state.bucketCapacity, tx: 0, drop: 0 });
+            }
+            let pendingChartTx = 0;
+            let pendingChartDrop = 0;
+
+            // --- Canvas Layout Metrics (computed on resize) ---
+            let W = 800;
+            let H = 480;
+            let layout = {};
+
+            function computeLayout() {
+                const rect = canvas.parentElement.getBoundingClientRect();
+                const dpr = Math.min(window.devicePixelRatio || 1, 2);
+                W = rect.width;
+                H = rect.height;
+                canvas.width = W * dpr;
+                canvas.height = H * dpr;
+                ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+                const cx = W * 0.52;
+                const chartH = 74;
+                const mainH = H - chartH;
+
+                const emitterY = 34;
+                const bucketW = Math.min(116, W * 0.22);
+                const bucketH = Math.min(138, mainH * 0.36);
+                const bucketTop = emitterY + 56;
+                const bucketBottom = bucketTop + bucketH;
+                const pipeY = bucketBottom + Math.min(68, (mainH - bucketBottom) * 0.56);
+
+                layout = {
+                    cx,
+                    chartH,
+                    mainH,
+                    emitterY,
+                    bucketW,
+                    bucketH,
+                    bucketLeft: cx - bucketW / 2,
+                    bucketRight: cx + bucketW / 2,
+                    bucketTop,
+                    bucketBottom,
+                    pipeY,
+                    gateX: cx,
+                    spawnX: -24,
+                    exitX: W + 30
+                };
+            }
+
+            window.addEventListener('resize', computeLayout);
+            computeLayout();
+
+            // --- UI Binding & Control Logic ---
+
+            function setSimSpeed(newSpeed) {
+                state.simSpeed = Math.max(0.1, Math.min(3.0, newSpeed));
+                sliderSpeed.value = state.simSpeed;
+                valSpeed.textContent = state.simSpeed.toFixed(2) + 'x';
+                
+                speedPresets.forEach(btn => {
+                    const s = parseFloat(btn.dataset.speed);
+                    if (Math.abs(s - state.simSpeed) < 0.02) {
+                        btn.className = 'speed-preset px-2 py-1 rounded text-[11px] font-mono bg-amber-500/20 text-amber-300 border border-amber-500/40 transition';
+                    } else {
+                        btn.className = 'speed-preset px-2 py-1 rounded text-[11px] font-mono bg-slate-800/80 hover:bg-slate-700 text-slate-300 border border-slate-700/80 transition';
+                    }
+                });
+            }
+
+            sliderSpeed.addEventListener('input', (e) => setSimSpeed(parseFloat(e.target.value)));
+            speedPresets.forEach(btn => {
+                btn.addEventListener('click', () => setSimSpeed(parseFloat(btn.dataset.speed)));
+            });
+
+            btnPause.addEventListener('click', () => {
+                state.paused = !state.paused;
+                if (state.paused) {
+                    pauseIcon.textContent = '▶';
+                    pauseText.textContent = 'Resume';
+                    btnPause.className = 'flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-medium text-xs transition-all bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 hover:bg-emerald-500/30 active:scale-95';
+                } else {
+                    pauseIcon.textContent = '❚❚';
+                    pauseText.textContent = 'Pause';
+                    btnPause.className = 'flex items-center gap-1.5 px-3 py-1.5 rounded-lg font-medium text-xs transition-all bg-amber-500/15 text-amber-300 border border-amber-500/30 hover:bg-amber-500/25 active:scale-95';
+                }
+            });
+
+            sliderRate.addEventListener('input', (e) => {
+                state.tokenRate = parseFloat(e.target.value);
+                valRate.textContent = state.tokenRate.toFixed(1) + ' tok/s';
+            });
+
+            sliderCap.addEventListener('input', (e) => {
+                state.bucketCapacity = parseInt(e.target.value, 10);
+                valCap.textContent = state.bucketCapacity + ' tok';
+                elStatCapacity.textContent = `/ ${state.bucketCapacity} max`;
+                if (state.tokens > state.bucketCapacity) {
+                    const excess = state.tokens - state.bucketCapacity;
+                    state.tokens = state.bucketCapacity;
+                    for (let i = 0; i < Math.min(excess, 8); i++) {
+                        spawnSpilledToken(layout.bucketRight, layout.bucketTop + 4);
+                    }
+                }
+            });
+
+            function setMode(newMode) {
+                state.mode = newMode;
+                if (newMode === 'DROP') {
+                    btnModeDrop.className = 'py-1.5 px-2 rounded-md text-xs font-semibold transition bg-rose-500/20 text-rose-300 border border-rose-500/40';
+                    btnModeQueue.className = 'py-1.5 px-2 rounded-md text-xs font-semibold transition text-slate-400 hover:text-slate-200 border border-transparent';
+                    elModeDesc.textContent = 'Immediately drops non-conforming packets.';
+                    elBadgeMode.textContent = 'DROP (Policing)';
+                    elBadgeMode.className = 'font-bold text-rose-400';
+                    // Drop any currently queued packets when switching back to policing mode
+                    state.packets.forEach(p => {
+                        if (p.state === 'QUEUED') {
+                            dropPacket(p);
+                        }
+                    });
+                } else {
+                    btnModeQueue.className = 'py-1.5 px-2 rounded-md text-xs font-semibold transition bg-amber-500/20 text-amber-300 border border-amber-500/40';
+                    btnModeDrop.className = 'py-1.5 px-2 rounded-md text-xs font-semibold transition text-slate-400 hover:text-slate-200 border border-transparent';
+                    elModeDesc.textContent = `Buffers up to ${state.maxQueueSize} packets until tokens arrive.`;
+                    elBadgeMode.textContent = 'QUEUE (Shaping)';
+                    elBadgeMode.className = 'font-bold text-amber-400';
+                }
+            }
+
+            btnModeDrop.addEventListener('click', () => setMode('DROP'));
+            btnModeQueue.addEventListener('click', () => setMode('QUEUE'));
+
+            function setVariableSize(isVar) {
+                state.variableSize = isVar;
+                if (!isVar) {
+                    btnSizeFixed.className = 'py-1.5 px-2 rounded-md text-xs font-semibold transition bg-indigo-500/20 text-indigo-300 border border-indigo-500/40';
+                    btnSizeVar.className = 'py-1.5 px-2 rounded-md text-xs font-semibold transition text-slate-400 hover:text-slate-200 border border-transparent';
+                } else {
+                    btnSizeVar.className = 'py-1.5 px-2 rounded-md text-xs font-semibold transition bg-indigo-500/20 text-indigo-300 border border-indigo-500/40';
+                    btnSizeFixed.className = 'py-1.5 px-2 rounded-md text-xs font-semibold transition text-slate-400 hover:text-slate-200 border border-transparent';
+                }
+            }
+
+            btnSizeFixed.addEventListener('click', () => setVariableSize(false));
+            btnSizeVar.addEventListener('click', () => setVariableSize(true));
+
+            toggleAuto.addEventListener('change', (e) => {
+                state.autoTraffic = e.target.checked;
+            });
+
+            sliderArrival.addEventListener('input', (e) => {
+                state.arrivalRate = parseFloat(e.target.value);
+                valArrival.textContent = state.arrivalRate.toFixed(1) + ' pkt/s';
+                if (state.arrivalRate > 0 && !state.autoTraffic) {
+                    state.autoTraffic = true;
+                    toggleAuto.checked = true;
+                }
+            });
+
+            function enqueueBurst(count) {
+                for (let i = 0; i < count; i++) {
+                    const cost = state.variableSize ? (Math.floor(Math.random() * 3) + 1) : 1;
+                    state.burstQueue.push(cost);
+                }
+            }
+
+            btnInj1.addEventListener('click', () => spawnPacket());
+            btnInj5.addEventListener('click', () => enqueueBurst(5));
+            btnInj15.addEventListener('click', () => enqueueBurst(15));
+
+            btnReset.addEventListener('click', () => {
+                state.txCount = 0;
+                state.dropCount = 0;
+                state.txTimestamps = [];
+                state.packets = [];
+                state.burstQueue = [];
+                state.fallingTokens = [];
+                state.spilledTokens = [];
+                state.consumedTokens = [];
+                state.tokens = Math.min(state.bucketCapacity, 10);
+                state.visualFill = state.tokens;
+                pendingChartTx = 0;
+                pendingChartDrop = 0;
+                for (let i = 0; i < MAX_HISTORY; i++) {
+                    state.history[i] = { fillRatio: state.tokens / state.bucketCapacity, tx: 0, drop: 0 };
+                }
+                updateTelemetryUI();
+            });
+
+            // Scenario Presets
+            btnPresetSmooth.addEventListener('click', () => {
+                state.tokenRate = 6.0;
+                sliderRate.value = 6.0;
+                valRate.textContent = '6.0 tok/s';
+
+                state.bucketCapacity = 15;
+                sliderCap.value = 15;
+                valCap.textContent = '15 tok';
+                elStatCapacity.textContent = '/ 15 max';
+
+                setVariableSize(false);
+                setMode('DROP');
+
+                state.arrivalRate = 3.5;
+                sliderArrival.value = 3.5;
+                valArrival.textContent = '3.5 pkt/s';
+                state.autoTraffic = true;
+                toggleAuto.checked = true;
+            });
+
+            btnPresetBurst.addEventListener('click', () => {
+                state.tokenRate = 3.0;
+                sliderRate.value = 3.0;
+                valRate.textContent = '3.0 tok/s';
+
+                state.bucketCapacity = 18;
+                sliderCap.value = 18;
+                valCap.textContent = '18 tok';
+                elStatCapacity.textContent = '/ 18 max';
+
+                setVariableSize(false);
+                setMode('DROP');
+
+                // Fill bucket to capacity so user immediately sees burst absorption
+                state.tokens = 18;
+                state.arrivalRate = 1.5;
+                sliderArrival.value = 1.5;
+                valArrival.textContent = '1.5 pkt/s';
+                state.autoTraffic = true;
+                toggleAuto.checked = true;
+
+                enqueueBurst(12);
+            });
+
+            btnPresetCongestion.addEventListener('click', () => {
+                state.tokenRate = 3.0;
+                sliderRate.value = 3.0;
+                valRate.textContent = '3.0 tok/s';
+
+                state.bucketCapacity = 8;
+                sliderCap.value = 8;
+                valCap.textContent = '8 tok';
+                elStatCapacity.textContent = '/ 8 max';
+
+                setVariableSize(false);
+                setMode('DROP');
+
+                state.arrivalRate = 11.0;
+                sliderArrival.value = 11.0;
+                valArrival.textContent = '11.0 pkt/s';
+                state.autoTraffic = true;
+                toggleAuto.checked = true;
+            });
+
+            // --- Simulation Spawners & Helpers ---
+
+            function spawnFallingToken() {
+                const jitterX = (Math.random() - 0.5) * 14;
+                state.fallingTokens.push({
+                    x: layout.cx + jitterX,
+                    y: layout.emitterY + 12,
+                    vy: 140,
+                    radius: 6.5
+                });
+            }
+
+            function spawnSpilledToken(x, y) {
+                const dir = Math.random() < 0.5 ? -1 : 1;
+                const startX = dir < 0 ? layout.bucketLeft + 4 : layout.bucketRight - 4;
+                state.spilledTokens.push({
+                    x: startX,
+                    y: y,
+                    vx: dir * (45 + Math.random() * 45),
+                    vy: -35 - Math.random() * 35,
+                    alpha: 1.0,
+                    radius: 5.5
+                });
+            }
+
+            function spawnConsumedTokens(packet, count) {
+                const startY = layout.bucketBottom - Math.min(layout.bucketH - 12, (state.visualFill / state.bucketCapacity) * layout.bucketH);
+                for (let i = 0; i < count; i++) {
+                    state.consumedTokens.push({
+                        x: layout.cx + (Math.random() - 0.5) * (layout.bucketW * 0.5),
+                        y: Math.max(layout.bucketTop + 10, startY),
+                        targetPacket: packet,
+                        progress: 0,
+                        duration: 0.22 + i * 0.04
+                    });
+                }
+            }
+
+            function spawnPacket(explicitCost) {
+                const cost = explicitCost || (state.variableSize ? (Math.floor(Math.random() * 3) + 1) : 1);
+                const w = 26 + (cost - 1) * 8;
+                const h = 24 + (cost - 1) * 3;
+                state.packets.push({
+                    x: layout.spawnX,
+                    y: layout.pipeY,
+                    vx: 195,
+                    vy: 0,
+                    w: w,
+                    h: h,
+                    cost: cost,
+                    state: 'APPROACHING', // 'APPROACHING' | 'QUEUED' | 'TRANSMITTED' | 'DROPPED'
+                    alpha: 1.0,
+                    rotation: 0,
+                    pulse: 0
+                });
+            }
+
+            function acceptPacket(pkt) {
+                state.tokens -= pkt.cost;
+                pkt.state = 'TRANSMITTED';
+                pkt.vx = 265;
+                pkt.pulse = 1.0;
+                state.txCount++;
+                pendingChartTx++;
+                state.txTimestamps.push(state.simTime);
+                state.gateFlash = 0.25;
+                spawnConsumedTokens(pkt, pkt.cost);
+            }
+
+            function dropPacket(pkt) {
+                pkt.state = 'DROPPED';
+                pkt.vx = -25 + (Math.random() - 0.5) * 40;
+                pkt.vy = 110 + Math.random() * 50;
+                pkt.rotSpeed = (Math.random() < 0.5 ? -1 : 1) * 3.2;
+                state.dropCount++;
+                pendingChartDrop++;
+                state.gateFlash = -0.25;
+            }
+
+            function getQueuedPackets() {
+                return state.packets.filter(p => p.state === 'QUEUED');
+            }
+
+            // --- Core Simulation Update Step ---
+            function update(dt) {
+                if (state.paused) return;
+
+                const scaledDt = dt * state.simSpeed;
+                state.simTime += scaledDt;
+
+                // 1. Token Generation Timer
+                if (state.tokenRate > 0) {
+                    const tokenInterval = 1.0 / state.tokenRate;
+                    state.tokenTimer += scaledDt;
+                    while (state.tokenTimer >= tokenInterval) {
+                        state.tokenTimer -= tokenInterval;
+                        spawnFallingToken();
+                    }
+                }
+
+                // 2. Packet Auto-Arrival Timer
+                if (state.autoTraffic && state.arrivalRate > 0) {
+                    const pktInterval = 1.0 / state.arrivalRate;
+                    state.packetTimer += scaledDt;
+                    while (state.packetTimer >= pktInterval) {
+                        state.packetTimer -= pktInterval;
+                        spawnPacket();
+                    }
+                }
+
+                // 3. Staggered Manual Burst Spawner
+                if (state.burstQueue.length > 0) {
+                    state.burstStaggerTimer -= scaledDt;
+                    if (state.burstStaggerTimer <= 0) {
+                        const nextCost = state.burstQueue.shift();
+                        spawnPacket(nextCost);
+                        state.burstStaggerTimer = 0.065; // tight burst spacing
+                    }
+                }
+
+                // 4. Update Falling Tokens
+                const fillSurfaceY = layout.bucketBottom - Math.min(layout.bucketH - 8, (state.tokens / state.bucketCapacity) * (layout.bucketH - 12));
+                for (let i = state.fallingTokens.length - 1; i >= 0; i--) {
+                    const t = state.fallingTokens[i];
+                    t.vy += 320 * scaledDt;
+                    t.y += t.vy * scaledDt;
+
+                    const targetY = state.tokens >= state.bucketCapacity ? layout.bucketTop + 4 : fillSurfaceY;
+                    if (t.y >= targetY) {
+                        if (state.tokens < state.bucketCapacity) {
+                            state.tokens++;
+                        } else {
+                            // Bucket full! Token overflows the rim
+                            state.bucketOverflowFlash = 0.25;
+                            spawnSpilledToken(t.x, layout.bucketTop + 2);
+                        }
+                        state.fallingTokens.splice(i, 1);
+                    }
+                }
+
+                // 5. Update Spilled Tokens
+                for (let i = state.spilledTokens.length - 1; i >= 0; i--) {
+                    const st = state.spilledTokens[i];
+                    st.vy += 380 * scaledDt;
+                    st.x += st.vx * scaledDt;
+                    st.y += st.vy * scaledDt;
+                    st.alpha -= 1.35 * scaledDt;
+                    if (st.alpha <= 0) {
+                        state.spilledTokens.splice(i, 1);
+                    }
+                }
+
+                // 6. Update Consumed Tokens (flying from bucket to accepted packet)
+                for (let i = state.consumedTokens.length - 1; i >= 0; i--) {
+                    const ct = state.consumedTokens[i];
+                    ct.progress += scaledDt / ct.duration;
+                    if (ct.progress >= 1) {
+                        state.consumedTokens.splice(i, 1);
+                    }
+                }
+
+                // 7. Process Head of Queue in QUEUE mode if tokens became available
+                if (state.mode === 'QUEUE') {
+                    const queued = getQueuedPackets();
+                    if (queued.length > 0) {
+                        const head = queued[0];
+                        if (state.tokens >= head.cost) {
+                            acceptPacket(head);
+                        }
+                    }
+                }
+
+                // 8. Update Packets
+                const queuedList = getQueuedPackets();
+                for (let i = state.packets.length - 1; i >= 0; i--) {
+                    const p = state.packets[i];
+                    if (p.pulse > 0) p.pulse = Math.max(0, p.pulse - scaledDt * 3);
+
+                    if (p.state === 'APPROACHING') {
+                        p.x += p.vx * scaledDt;
+
+                        // Check if queue exists ahead of this packet in QUEUE mode
+                        if (state.mode === 'QUEUE') {
+                            const currentQueue = getQueuedPackets();
+                            const stopX = layout.gateX - 24 - currentQueue.length * 36;
+                            if (p.x >= stopX) {
+                                if (currentQueue.length === 0 && state.tokens >= p.cost) {
+                                    p.x = layout.gateX;
+                                    acceptPacket(p);
+                                } else if (currentQueue.length < state.maxQueueSize) {
+                                    p.x = stopX;
+                                    p.state = 'QUEUED';
+                                } else {
+                                    // Queue overflow -> drop!
+                                    dropPacket(p);
+                                }
+                                continue;
+                            }
+                        }
+
+                        // Gate inspection check (DROP mode or empty queue)
+                        if (p.x >= layout.gateX) {
+                            p.x = layout.gateX;
+                            if (state.tokens >= p.cost) {
+                                acceptPacket(p);
+                            } else if (state.mode === 'DROP') {
+                                dropPacket(p);
+                            } else {
+                                const currentQueue = getQueuedPackets();
+                                if (currentQueue.length < state.maxQueueSize) {
+                                    p.state = 'QUEUED';
+                                } else {
+                                    dropPacket(p);
+                                }
+                            }
+                        }
+                    } else if (p.state === 'QUEUED') {
+                        // Smoothly slide forward to assigned slot in queue
+                        const qIdx = queuedList.indexOf(p);
+                        const targetX = layout.gateX - 24 - qIdx * 36;
+                        p.x += (targetX - p.x) * Math.min(1, scaledDt * 14);
+                    } else if (p.state === 'TRANSMITTED') {
+                        p.x += p.vx * scaledDt;
+                        if (p.x > layout.exitX) {
+                            state.packets.splice(i, 1);
+                        }
+                    } else if (p.state === 'DROPPED') {
+                        p.vy += 340 * scaledDt;
+                        p.x += p.vx * scaledDt;
+                        p.y += p.vy * scaledDt;
+                        p.rotation += p.rotSpeed * scaledDt;
+                        p.alpha -= 1.25 * scaledDt;
+                        if (p.alpha <= 0 || p.y > layout.mainH + 30) {
+                            state.packets.splice(i, 1);
+                        }
+                    }
+                }
+
+                // 9. Smooth Visual Fill & Flash Decay
+                state.visualFill += (state.tokens - state.visualFill) * Math.min(1, scaledDt * 15);
+                if (state.gateFlash > 0) state.gateFlash = Math.max(0, state.gateFlash - scaledDt);
+                if (state.gateFlash < 0) state.gateFlash = Math.min(0, state.gateFlash + scaledDt);
+                if (state.bucketOverflowFlash > 0) state.bucketOverflowFlash = Math.max(0, state.bucketOverflowFlash - scaledDt);
+
+                // 10. Prune old throughput timestamps (rolling 2.5s window in simTime)
+                const windowSec = 2.5;
+                while (state.txTimestamps.length > 0 && state.simTime - state.txTimestamps[0] > windowSec) {
+                    state.txTimestamps.shift();
+                }
+
+                // 11. Sample Sparkline Chart every 0.08s of simulation time
+                state.chartSampleTimer += scaledDt;
+                if (state.chartSampleTimer >= 0.08) {
+                    state.chartSampleTimer -= 0.08;
+                    state.history.push({
+                        fillRatio: state.bucketCapacity > 0 ? (state.tokens / state.bucketCapacity) : 0,
+                        tx: pendingChartTx,
+                        drop: pendingChartDrop
+                    });
+                    if (state.history.length > MAX_HISTORY) {
+                        state.history.shift();
+                    }
+                    pendingChartTx = 0;
+                    pendingChartDrop = 0;
+                }
+            }
+
+            // --- Telemetry DOM Updater ---
+            let lastUiUpdate = 0;
+            function updateTelemetryUI(now) {
+                if (now && now - lastUiUpdate < 60) return;
+                if (now) lastUiUpdate = now;
+
+                elStatTokens.textContent = state.tokens;
+                elStatCapacity.textContent = `/ ${state.bucketCapacity} max`;
+                elStatTx.textContent = state.txCount;
+                elStatDrop.textContent = state.dropCount;
+
+                const qLen = getQueuedPackets().length;
+                elStatQueueInfo.textContent = state.mode === 'QUEUE'
+                    ? `Queue: ${qLen}/${state.maxQueueSize}`
+                    : 'Policing active';
+
+                const total = state.txCount + state.dropCount;
+                const dropRate = total > 0 ? ((state.dropCount / total) * 100) : 0;
+                elStatDropRate.textContent = dropRate.toFixed(1) + '%';
+
+                const throughput = state.txTimestamps.length / 2.5;
+                elStatThroughput.textContent = throughput.toFixed(1);
+            }
+
+            // --- Canvas Rendering ---
+            function drawRoundedRect(x, y, w, h, r) {
+                ctx.beginPath();
+                ctx.roundRect(x, y, w, h, r);
+            }
+
+            function render() {
+                ctx.clearRect(0, 0, W, H);
+
+                // 1. Subtle Blueprint Grid Background
+                ctx.strokeStyle = 'rgba(30, 41, 59, 0.45)';
+                ctx.lineWidth = 1;
+                const gridSize = 32;
+                ctx.beginPath();
+                for (let x = (layout.cx % gridSize); x < W; x += gridSize) {
+                    ctx.moveTo(x, 0);
+                    ctx.lineTo(x, layout.mainH);
+                }
+                for (let y = 0; y < layout.mainH; y += gridSize) {
+                    ctx.moveTo(0, y);
+                    ctx.lineTo(W, y);
+                }
+                ctx.stroke();
+
+                // 2. Network Data Pipe (Ingress -> Gate -> Egress)
+                const pipeH = 44;
+                // Ingress segment
+                ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
+                ctx.strokeStyle = '#1e293b';
+                ctx.lineWidth = 1.5;
+                drawRoundedRect(12, layout.pipeY - pipeH / 2, layout.gateX - 24, pipeH, 8);
+                ctx.fill();
+                ctx.stroke();
+
+                // Egress segment
+                drawRoundedRect(layout.gateX + 12, layout.pipeY - pipeH / 2, W - layout.gateX - 24, pipeH, 8);
+                ctx.fill();
+                ctx.stroke();
+
+                // Directional flow chevrons inside pipe
+                ctx.fillStyle = 'rgba(148, 163, 184, 0.14)';
+                ctx.font = '600 12px "JetBrains Mono", monospace';
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                for (let x = 44; x < layout.gateX - 36; x += 48) {
+                    ctx.fillText('›', x, layout.pipeY);
+                }
+                for (let x = layout.gateX + 44; x < W - 24; x += 48) {
+                    ctx.fillText('›', x, layout.pipeY);
+                }
+
+                // Pipe Labels
+                ctx.font = '600 10px "JetBrains Mono", monospace';
+                ctx.fillStyle = '#64748b';
+                ctx.textAlign = 'left';
+                ctx.fillText('INGRESS TRAFFIC', 20, layout.pipeY - pipeH / 2 - 8);
+                ctx.textAlign = 'right';
+                ctx.fillText('SHAPED / CONFORMING EGRESS', W - 20, layout.pipeY - pipeH / 2 - 8);
+
+                // Queue Slot Markers (when in QUEUE mode)
+                if (state.mode === 'QUEUE') {
+                    for (let q = 0; q < state.maxQueueSize; q++) {
+                        const slotX = layout.gateX - 24 - q * 36;
+                        if (slotX < 24) break;
+                        ctx.strokeStyle = 'rgba(245, 158, 11, 0.25)';
+                        ctx.setLineDash([3, 3]);
+                        drawRoundedRect(slotX - 13, layout.pipeY - 13, 26, 26, 5);
+                        ctx.stroke();
+                        ctx.setLineDash([]);
+                    }
+                }
+
+                // 3. Token Conduit (Bucket Bottom -> Inspection Gate)
+                ctx.strokeStyle = 'rgba(34, 211, 238, 0.25)';
+                ctx.lineWidth = 2;
+                ctx.setLineDash([4, 4]);
+                ctx.beginPath();
+                ctx.moveTo(layout.cx, layout.bucketBottom);
+                ctx.lineTo(layout.cx, layout.pipeY - pipeH / 2);
+                ctx.stroke();
+                ctx.setLineDash([]);
+
+                // 4. Token Emitter Nozzle (Top Center)
+                const emW = 68;
+                const emH = 22;
+                ctx.fillStyle = '#1e293b';
+                ctx.strokeStyle = '#38bdf8';
+                ctx.lineWidth = 1.5;
+                drawRoundedRect(layout.cx - emW / 2, layout.emitterY - emH / 2, emW, emH, 6);
+                ctx.fill();
+                ctx.stroke();
+
+                ctx.fillStyle = '#7dd3fc';
+                ctx.font = '600 10px "JetBrains Mono", monospace';
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.fillText(`r = ${state.tokenRate.toFixed(1)}/s`, layout.cx, layout.emitterY);
+
+                // 5. Falling Tokens
+                state.fallingTokens.forEach(t => {
+                    drawTokenCircle(t.x, t.y, t.radius, 1.0);
+                });
+
+                // 6. Token Bucket Container & Graduations
+                const bLeft = layout.bucketLeft;
+                const bTop = layout.bucketTop;
+                const bW = layout.bucketW;
+                const bH = layout.bucketH;
+
+                // Bucket interior backdrop
+                ctx.fillStyle = 'rgba(15, 23, 42, 0.9)';
+                ctx.beginPath();
+                ctx.roundRect(bLeft, bTop, bW, bH, [2, 2, 12, 12]);
+                ctx.fill();
+
+                // Liquid / Token Fill Level
+                const fillRatio = Math.max(0, Math.min(1, state.visualFill / Math.max(1, state.bucketCapacity)));
+                const fillHeight = fillRatio * (bH - 6);
+                if (fillHeight > 1) {
+                    const grad = ctx.createLinearGradient(0, bTop + bH - fillHeight, 0, bTop + bH);
+                    grad.addColorStop(0, 'rgba(34, 211, 238, 0.35)');
+                    grad.addColorStop(1, 'rgba(6, 182, 212, 0.15)');
+                    ctx.fillStyle = grad;
+                    ctx.beginPath();
+                    ctx.roundRect(bLeft + 3, bTop + bH - fillHeight - 2, bW - 6, fillHeight, [2, 2, 10, 10]);
+                    ctx.fill();
+
+                    // Top meniscus line
+                    ctx.strokeStyle = '#22d3ee';
+                    ctx.lineWidth = 2;
+                    ctx.beginPath();
+                    ctx.moveTo(bLeft + 4, bTop + bH - fillHeight - 2);
+                    ctx.lineTo(bLeft + bW - 4, bTop + bH - fillHeight - 2);
+                    ctx.stroke();
+                }
+
+                // Individual Discrete Token Pips inside Bucket (when capacity <= 30)
+                const cols = 5;
+                const pipRadius = Math.min(6.5, (bW - 22) / (cols * 2.4));
+                const spacingX = (bW - 18) / cols;
+                const rows = Math.ceil(state.bucketCapacity / cols);
+                const spacingY = Math.min(16, (bH - 16) / Math.max(1, rows));
+
+                for (let idx = 0; idx < state.tokens; idx++) {
+                    const col = idx % cols;
+                    const row = Math.floor(idx / cols);
+                    const px = bLeft + 9 + spacingX * (col + 0.5);
+                    const py = bTop + bH - 10 - spacingY * (row + 0.5);
+                    if (py > bTop + 4) {
+                        drawTokenCircle(px, py, pipRadius, 0.92);
+                    }
+                }
+
+                // Bucket Glass Walls (Open Top U-Shape)
+                ctx.strokeStyle = state.bucketOverflowFlash > 0 ? '#f43f5e' : '#38bdf8';
+                ctx.lineWidth = 2.5;
+                ctx.beginPath();
+                ctx.moveTo(bLeft - 5, bTop - 4);
+                ctx.lineTo(bLeft, bTop);
+                ctx.lineTo(bLeft, bTop + bH - 10);
+                ctx.quadraticCurveTo(bLeft, bTop + bH, bLeft + 10, bTop + bH);
+                ctx.lineTo(bLeft + bW - 10, bTop + bH);
+                ctx.quadraticCurveTo(bLeft + bW, bTop + bH, bLeft + bW, bTop + bH - 10);
+                ctx.lineTo(bLeft + bW, bTop);
+                ctx.lineTo(bLeft + bW + 5, bTop - 4);
+                ctx.stroke();
+
+                // Max Capacity (b) Dashed Line & Label
+                ctx.strokeStyle = 'rgba(248, 113, 113, 0.65)';
+                ctx.lineWidth = 1;
+                ctx.setLineDash([3, 3]);
+                ctx.beginPath();
+                ctx.moveTo(bLeft + 2, bTop + 4);
+                ctx.lineTo(bLeft + bW - 2, bTop + 4);
+                ctx.stroke();
+                ctx.setLineDash([]);
+
+                ctx.fillStyle = '#94a3b8';
+                ctx.font = '600 10px "JetBrains Mono", monospace';
+                ctx.textAlign = 'left';
+                ctx.fillText(`b = ${state.bucketCapacity}`, bLeft + bW + 10, bTop + 8);
+                ctx.fillStyle = '#22d3ee';
+                ctx.fillText(`${state.tokens} tok`, bLeft + bW + 10, bTop + 23);
+
+                // 7. Spilled Overflow Tokens
+                state.spilledTokens.forEach(st => {
+                    drawTokenCircle(st.x, st.y, st.radius, st.alpha, true);
+                });
+
+                // 8. Inspection Gate Post
+                const gateH = pipeH + 16;
+                let gateColor = '#475569';
+                let gateGlow = 'transparent';
+                if (state.gateFlash > 0) {
+                    gateColor = '#10b981';
+                    gateGlow = 'rgba(16, 185, 129, 0.45)';
+                } else if (state.gateFlash < 0) {
+                    gateColor = '#f43f5e';
+                    gateGlow = 'rgba(244, 63, 94, 0.45)';
+                }
+
+                ctx.save();
+                ctx.shadowColor = gateGlow;
+                ctx.shadowBlur = 14;
+                ctx.fillStyle = '#0f172a';
+                ctx.strokeStyle = gateColor;
+                ctx.lineWidth = 2.5;
+                drawRoundedRect(layout.gateX - 7, layout.pipeY - gateH / 2, 14, gateH, 5);
+                ctx.fill();
+                ctx.stroke();
+                ctx.restore();
+
+                // 9. Packets
+                state.packets.forEach(p => {
+                    ctx.save();
+                    ctx.globalAlpha = Math.max(0, p.alpha);
+                    ctx.translate(p.x, p.y);
+                    if (p.rotation) ctx.rotate(p.rotation);
+                    const scale = 1 + p.pulse * 0.16;
+                    ctx.scale(scale, scale);
+
+                    let fill = '#312e81';
+                    let stroke = '#818cf8';
+                    let textCol = '#e0e7ff';
+
+                    if (p.state === 'QUEUED') {
+                        fill = '#451a03';
+                        stroke = '#f59e0b';
+                        textCol = '#fef3c7';
+                    } else if (p.state === 'TRANSMITTED') {
+                        fill = '#064e3b';
+                        stroke = '#34d399';
+                        textCol = '#d1fae5';
+                    } else if (p.state === 'DROPPED') {
+                        fill = '#4c0519';
+                        stroke = '#fb7185';
+                        textCol = '#ffe4e6';
+                    }
+
+                    ctx.fillStyle = fill;
+                    ctx.strokeStyle = stroke;
+                    ctx.lineWidth = 2;
+                    drawRoundedRect(-p.w / 2, -p.h / 2, p.w, p.h, 6);
+                    ctx.fill();
+                    ctx.stroke();
+
+                    // Token cost label inside packet
+                    ctx.fillStyle = textCol;
+                    ctx.font = '700 11px "JetBrains Mono", monospace';
+                    ctx.textAlign = 'center';
+                    ctx.textBaseline = 'middle';
+                    ctx.fillText(p.cost.toString(), 0, 0.5);
+
+                    ctx.restore();
+                });
+
+                // 10. Consumed Tokens Animating to Packet
+                state.consumedTokens.forEach(ct => {
+                    const ease = 1 - Math.pow(1 - ct.progress, 3);
+                    const curX = ct.x + (ct.targetPacket.x - ct.x) * ease;
+                    const curY = ct.y + (ct.targetPacket.y - ct.y) * ease;
+                    drawTokenCircle(curX, curY, 5.5, 1 - ct.progress * 0.4);
+                });
+
+                // 11. Bottom Telemetry Sparkline Chart
+                renderSparklineChart();
+            }
+
+            function drawTokenCircle(x, y, r, alpha = 1.0, isSpill = false) {
+                ctx.save();
+                ctx.globalAlpha = Math.max(0, alpha);
+                ctx.beginPath();
+                ctx.arc(x, y, r, 0, Math.PI * 2);
+                ctx.fillStyle = isSpill ? '#38bdf8' : '#22d3ee';
+                ctx.shadowColor = '#22d3ee';
+                ctx.shadowBlur = isSpill ? 4 : 8;
+                ctx.fill();
+
+                ctx.beginPath();
+                ctx.arc(x - r * 0.25, y - r * 0.25, r * 0.35, 0, Math.PI * 2);
+                ctx.fillStyle = '#ecfeff';
+                ctx.fill();
+                ctx.restore();
+            }
+
+            function renderSparklineChart() {
+                const top = layout.mainH;
+                const h = layout.chartH;
+                const padX = 14;
+                const padY = 12;
+                const plotW = W - padX * 2;
+                const plotH = h - padY * 2;
+
+                // Chart Panel Background
+                ctx.fillStyle = '#090d16';
+                ctx.fillRect(0, top, W, h);
+
+                ctx.strokeStyle = '#1e293b';
+                ctx.lineWidth = 1;
+                ctx.beginPath();
+                ctx.moveTo(0, top);
+                ctx.lineTo(W, top);
+                ctx.stroke();
+
+                // Chart Title Label
+                ctx.fillStyle = '#64748b';
+                ctx.font = '600 9px "JetBrains Mono", monospace';
+                ctx.textAlign = 'left';
+                ctx.fillText('LIVE TELEMETRY: BUCKET FILL % (CYAN) | TX (GREEN) | DROP (RED)', padX, top + 10);
+
+                if (state.history.length < 2) return;
+
+                const stepX = plotW / (MAX_HISTORY - 1);
+
+                // Bucket Fill Area & Line
+                ctx.beginPath();
+                ctx.moveTo(padX, top + h - 6);
+                for (let i = 0; i < state.history.length; i++) {
+                    const x = padX + i * stepX;
+                    const y = top + h - 6 - state.history[i].fillRatio * (plotH - 8);
+                    ctx.lineTo(x, y);
+                }
+                ctx.lineTo(padX + (state.history.length - 1) * stepX, top + h - 6);
+                ctx.closePath();
+
+                const fillGrad = ctx.createLinearGradient(0, top + 12, 0, top + h);
+                fillGrad.addColorStop(0, 'rgba(34, 211, 238, 0.28)');
+                fillGrad.addColorStop(1, 'rgba(34, 211, 238, 0.02)');
+                ctx.fillStyle = fillGrad;
+                ctx.fill();
+
+                ctx.beginPath();
+                for (let i = 0; i < state.history.length; i++) {
+                    const x = padX + i * stepX;
+                    const y = top + h - 6 - state.history[i].fillRatio * (plotH - 8);
+                    if (i === 0) ctx.moveTo(x, y);
+                    else ctx.lineTo(x, y);
+                }
+                ctx.strokeStyle = '#22d3ee';
+                ctx.lineWidth = 1.75;
+                ctx.stroke();
+
+                // Event Ticks (Transmitted = Green upward bar, Dropped = Red downward/highlight bar)
+                for (let i = 0; i < state.history.length; i++) {
+                    const sample = state.history[i];
+                    const x = padX + i * stepX;
+                    if (sample.tx > 0) {
+                        const barH = Math.min(18, 5 + sample.tx * 4);
+                        ctx.fillStyle = 'rgba(52, 211, 153, 0.85)';
+                        ctx.fillRect(x - 1.5, top + h - 6 - barH, 3, barH);
+                    }
+                    if (sample.drop > 0) {
+                        const barH = Math.min(22, 7 + sample.drop * 4);
+                        ctx.fillStyle = 'rgba(251, 113, 133, 0.95)';
+                        ctx.fillRect(x - 1.5, top + 14, 3, barH);
+                    }
+                }
+            }
+
+            // --- Main Animation Loop ---
+            let lastTimestamp = 0;
+
+            function gameLoop(timestamp) {
+                if (!lastTimestamp) lastTimestamp = timestamp;
+                // Clamp raw delta time to 50ms to prevent huge jumps when switching browser tabs
+                const rawDt = Math.min(0.05, (timestamp - lastTimestamp) / 1000);
+                lastTimestamp = timestamp;
+
+                update(rawDt);
+                render();
+                updateTelemetryUI(timestamp);
+
+                requestAnimationFrame(gameLoop);
+            }
+
+            window.onload = function () {
+                updateTelemetryUI();
+                requestAnimationFrame(gameLoop);
+            };
+        })();
+    </script>
+</body>
+</html>
